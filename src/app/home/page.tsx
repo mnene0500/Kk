@@ -50,7 +50,7 @@ export default function HomePage() {
   const [initialLoading, setInitialLoading] = useState(globalUserCache.length === 0)
   
   // Show whole list if cached, otherwise start with 12
-  const [displayLimit, setDisplayLimit] = useState(globalUserCache.length > 0 ? globalUserCache.length : 12)
+  const [displayLimit, setDisplayLimit] = useState(globalUserCache.length > 0 ? 1000 : 12)
   const [activeTab, setActiveTab] = useState<'Recommend' | 'Nearby'>('Recommend')
 
   const currentUserProfileRef = useMemoFirebase(() => 
@@ -73,7 +73,11 @@ export default function HomePage() {
   // Scroll Restoration & Tracking
   useEffect(() => {
     if (!initialLoading) {
-      window.scrollTo(0, globalScrollY);
+      // Small timeout to ensure DOM is rendered before jumping
+      const timer = setTimeout(() => {
+        window.scrollTo({ top: globalScrollY, behavior: 'instant' });
+      }, 10);
+      return () => clearTimeout(timer);
     }
 
     const handleScroll = () => {
@@ -89,7 +93,7 @@ export default function HomePage() {
     
     if (isManual) {
       setIsRefreshing(true);
-      globalScrollY = 0; // Reset scroll on fresh refresh
+      globalScrollY = 0;
     }
     else if (users.length === 0) setInitialLoading(true)
 
@@ -121,7 +125,7 @@ export default function HomePage() {
 
   const handleRefresh = () => { 
     fetchUsers(true); 
-    setDisplayLimit(12); // Show "Show more" logic again on fresh refresh
+    setDisplayLimit(12);
   }
 
   const filteredUsers = useMemo(() => {
@@ -169,7 +173,7 @@ export default function HomePage() {
           <div className="grid grid-cols-2 gap-3">
             {paginatedUsers.map((user) => (
               <Card key={user.uid} className="relative overflow-hidden border-none aspect-[1/1.2] rounded-2xl shadow-xl bg-white" onClick={() => router.push(`/users/${user.uid}`)}>
-                <Image src={user.photoURL} alt={user.name} fill className="object-cover" />
+                <Image src={user.photoURL} alt={user.name} fill className="object-cover" sizes="(max-width: 768px) 50vw, 33vw" />
                 <div className="absolute top-2.5 right-2.5 bg-[#00A2FF] px-4 py-1.5 rounded-full z-30 text-white font-bold text-[12px] uppercase" onClick={(e) => { e.stopPropagation(); router.push(`/chats?startWith=${user.uid}`); }}>CHAT</div>
                 <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-transparent to-transparent opacity-90" />
                 <div className="absolute inset-x-0 bottom-0 p-3 text-white">

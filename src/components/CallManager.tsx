@@ -1,3 +1,4 @@
+
 "use client"
 
 import { useEffect, useState, useRef } from "react"
@@ -36,6 +37,7 @@ export function CallManager() {
       const unsubscribe = onValue(callRef, (snap) => {
         if (snap.exists()) {
           const data = snap.val()
+          // Ignore old signals (> 2 mins)
           if (Date.now() - data.timestamp > 120000) {
             set(ref(rtdb, `calls/${user.uid}`), null)
             return
@@ -76,6 +78,7 @@ export function CallManager() {
     
     if (timerRef.current) clearInterval(timerRef.current)
     try {
+      // Clear signaling immediately
       await set(ref(rtdb, `calls/${user.uid}`), null)
       router.push(`/call/${chatId}?type=${type}&partner=${encodeURIComponent(callerName)}&partnerId=${callerId}&partnerPhoto=${encodeURIComponent(callerPhoto)}&caller=false`)
     } catch (err) {
@@ -87,6 +90,7 @@ export function CallManager() {
     if (!user?.uid || !rtdb) return
     if (timerRef.current) clearInterval(timerRef.current)
     try {
+      // Deleting signal here triggers the caller side automatically
       await set(ref(rtdb, `calls/${user.uid}`), null)
     } catch (err) {}
     setIncomingCall(null)

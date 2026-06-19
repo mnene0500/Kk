@@ -1,3 +1,4 @@
+
 "use client"
 
 import { useEffect, useRef, use, useState } from "react"
@@ -103,7 +104,7 @@ export default function CallPage({ params }: { params: Promise<{ chatId: string 
         const serverSecret = process.env.NEXT_PUBLIC_ZEGO_SERVER_SECRET
         
         if (!appID || !serverSecret) {
-          setError("Service configuration incomplete. Contact support.")
+          setError("Call service unavailable. Please redeploy app in Vercel settings.")
           return
         }
 
@@ -168,22 +169,27 @@ export default function CallPage({ params }: { params: Promise<{ chatId: string 
   }, [user, profile, chatId, isVideo, isCaller])
 
   const stopAllMediaTracks = () => {
-    // Robust hardware release
+    // Force browser to stop all active camera/mic hardware
     try {
-      // 1. SDK Cleanup
+      if (typeof window !== 'undefined' && navigator.mediaDevices) {
+        navigator.mediaDevices.getUserMedia({ audio: true, video: isVideo })
+          .then((stream) => {
+            stream.getTracks().forEach(track => {
+              track.stop();
+              track.enabled = false;
+            });
+          })
+          .catch(() => {
+             // Fallback: stop all generic tracks in context
+             if ((window as any).localStream) {
+               (window as any).localStream.getTracks().forEach((track: any) => track.stop());
+             }
+          });
+      }
+      
       if (zpRef.current) {
         zpRef.current.enableCamera(false);
         zpRef.current.enableMicrophone(false);
-      }
-      
-      // 2. Global Browser Cleanup
-      if (typeof window !== 'undefined' && navigator.mediaDevices) {
-        navigator.mediaDevices.enumerateDevices().then(() => {
-          // This is a safety catch for any lingering streams
-          if ((window as any).localStream) {
-            (window as any).localStream.getTracks().forEach((track: any) => track.stop());
-          }
-        });
       }
     } catch (e) {
       console.warn("Hardware release error:", e);

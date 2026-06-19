@@ -124,16 +124,7 @@ export default function EditProfilePage() {
       try {
         const croppedBase64 = await getCroppedImg(tempImage, croppedAreaPixels)
         if (targetPhotoIndex === 'profile') {
-          // If profile photo is changed, maybe add old one to gallery if there's space
-          const newGallery = [...formData.additionalPhotos];
-          if (newGallery.length < 4 && !newGallery.includes(croppedBase64)) {
-             newGallery.unshift(croppedBase64);
-          }
-          setFormData({ 
-            ...formData, 
-            photoURL: croppedBase64, 
-            additionalPhotos: newGallery.slice(0, 4) 
-          })
+          setFormData({ ...formData, photoURL: croppedBase64 })
         } else {
           const newPhotos = [...formData.additionalPhotos]
           if (typeof targetPhotoIndex === 'number') {
