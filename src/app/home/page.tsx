@@ -48,7 +48,8 @@ export default function HomePage() {
   const [isRefreshing, setIsRefreshing] = useState(false)
   const [users, setUsers] = useState<UserProfile[]>(globalUserCache)
   const [initialLoading, setInitialLoading] = useState(globalUserCache.length === 0)
-  // If we have cache, show everything to avoid "Show More" friction
+  
+  // If we have cache, show everything to avoid "Show More" friction and jumping
   const [displayLimit, setDisplayLimit] = useState(globalUserCache.length > 0 ? 1000 : 12)
   const [activeTab, setActiveTab] = useState<'Recommend' | 'Nearby'>('Recommend')
   const [myProfile, setMyProfile] = useState<UserProfile | null>(null)
@@ -69,13 +70,13 @@ export default function HomePage() {
     }
   }, [isInitialized, authLoading, currentUser, router])
 
-  // Scroll Restoration
+  // Scroll Restoration Logic
   useEffect(() => {
     if (!initialLoading && users.length > 0) {
-      // Small timeout to ensure DOM is ready
+      // Restore scroll position after a tiny delay to ensure DOM has rendered cards
       const timer = setTimeout(() => {
         window.scrollTo({ top: globalScrollY, behavior: 'instant' });
-      }, 10);
+      }, 50);
       return () => clearTimeout(timer);
     }
 
@@ -92,7 +93,7 @@ export default function HomePage() {
     
     if (isManual) {
       setIsRefreshing(true);
-      globalScrollY = 0;
+      globalScrollY = 0; // Reset scroll on manual refresh
     }
     else if (users.length === 0) setInitialLoading(true)
 
@@ -109,6 +110,11 @@ export default function HomePage() {
       const shuffled = (data as UserProfile[]).sort(() => Math.random() - 0.5)
       setUsers(shuffled)
       globalUserCache = shuffled
+      
+      // If we just manually refreshed, reset the limit. If not, we use the huge limit for smooth scrolling.
+      if (isManual) setDisplayLimit(12);
+      else setDisplayLimit(1000);
+      
     } catch (err) {
       console.error(err)
     } finally {
@@ -125,7 +131,6 @@ export default function HomePage() {
 
   const handleRefresh = () => { 
     fetchUsers(true); 
-    setDisplayLimit(12);
   }
 
   const filteredUsers = useMemo(() => {
@@ -142,14 +147,12 @@ export default function HomePage() {
 
   return (
     <div className="flex-1 pb-24 bg-[#F9FAFB] min-h-screen relative select-none">
-      {/* Cinematic Header Background */}
       <div className="absolute top-0 left-0 right-0 z-0 flex flex-col">
         <div className="h-[72px] bg-[#00A2FF]" />
         <div className="h-[120px] bg-white shadow-sm" />
       </div>
 
       <div className="relative z-10">
-        {/* Top Quick Actions */}
         <div className="px-4 pt-4 pb-2">
           <div className="grid grid-cols-2 gap-4">
             <div onClick={() => router.push('/mystery-note')} className="bg-gradient-to-br from-[#00A2FF] to-[#0081CC] p-4 flex flex-col justify-between h-28 rounded-2xl shadow-lg cursor-pointer active:scale-95 transition-transform">
@@ -169,7 +172,6 @@ export default function HomePage() {
           </div>
         </div>
 
-        {/* Sticky Sub-nav */}
         <div className="sticky top-0 z-40 bg-[#F9FAFB]/90 backdrop-blur-md px-5 pt-3 pb-3 border-b border-black/5 flex items-center justify-between">
           <div className="flex items-center gap-6">
             <button onClick={() => setActiveTab('Recommend')} className={cn("text-sm font-semibold transition-colors", activeTab === 'Recommend' ? "text-[#00A2FF]" : "text-gray-400")}>Recommend</button>
@@ -180,7 +182,6 @@ export default function HomePage() {
           </button>
         </div>
 
-        {/* User Grid */}
         <main className="px-4 pt-3">
           <div className="grid grid-cols-2 gap-3">
             {paginatedUsers.map((user) => (

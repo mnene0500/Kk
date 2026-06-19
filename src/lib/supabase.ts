@@ -11,13 +11,16 @@ export const supabase = createClient(supabaseUrl, supabaseAnonKey);
 
 /**
  * Helper to upload a base64 image to Supabase Storage.
+ * @param base64 The raw base64 string from the browser.
+ * @param bucket The destination bucket (e.g., 'photos').
+ * @param path The file path (e.g., 'userId/profile.jpg').
  */
 export async function uploadBase64Image(base64: string, bucket: string, path: string): Promise<string> {
   try {
     const matches = base64.match(/^data:([a-zA-Z0-9]+\/[a-zA-Z0-9-.+]+);base64,(.*)$/);
     
     if (!matches || matches.length !== 3) {
-      if (base64.startsWith('http')) return base64;
+      if (base64.startsWith('http')) return base64; // Already a URL
       throw new Error("Invalid base64 format");
     }
 
@@ -32,6 +35,7 @@ export async function uploadBase64Image(base64: string, bucket: string, path: st
     const byteArray = new Uint8Array(byteNumbers);
     const blob = new Blob([byteArray], { type: mimeType });
 
+    // Ensure bucket exists in your Supabase dashboard!
     const { error } = await supabase.storage
       .from(bucket)
       .upload(path, blob, {
@@ -48,6 +52,6 @@ export async function uploadBase64Image(base64: string, bucket: string, path: st
     return publicUrl;
   } catch (err: any) {
     console.error("Supabase Storage Upload failed:", err.message);
-    return base64;
+    return base64; // Fallback to base64 if upload fails
   }
 }

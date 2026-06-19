@@ -132,6 +132,7 @@ export default function CallPage({ params }: { params: Promise<{ chatId: string 
   const stopAllMediaTracks = () => {
     try {
       if (typeof window !== 'undefined' && navigator.mediaDevices) {
+        // Find all active tracks and stop them
         navigator.mediaDevices.getUserMedia({ audio: true, video: isVideo })
           .then((stream) => {
             stream.getTracks().forEach(track => {

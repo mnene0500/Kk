@@ -2,9 +2,8 @@
 
 import { useState } from "react"
 import { useRouter } from "next/navigation"
-import { doc, setDoc, serverTimestamp, getDoc } from "firebase/firestore"
-import { ref, set as rtdbSet, push } from "firebase/database"
-import { useFirestore, useUser, useDatabase } from "@/firebase"
+import { supabase } from "@/lib/supabase"
+import { useUser } from "@/firebase/auth/use-user"
 import { Button } from "@/components/ui/button"
 import { Label } from "@/components/ui/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
@@ -20,6 +19,10 @@ const LOOKING_FOR_OPTIONS = [
   "Serious partner", "Casual friendship", "Networking", "Dating", "Travel buddy"
 ]
 
+/**
+ * @fileOverview Final onboarding step for QIVO.
+ * Saves final profile data and initializes balances in Supabase PostgreSQL.
+ */
 export default function FastOnboardingPage() {
   const [gender, setGender] = useState("")
   const [country, setCountry] = useState("")
@@ -27,8 +30,6 @@ export default function FastOnboardingPage() {
   const [loading, setLoading] = useState(false)
   
   const { user } = useUser()
-  const db = useFirestore()
-  const rtdb = useDatabase()
   const router = useRouter()
   const { toast } = useToast()
 
@@ -40,44 +41,38 @@ export default function FastOnboardingPage() {
   }
 
   const handleComplete = async () => {
-    if (!user || !db || !rtdb) return
+    if (!user) return
     setLoading(true)
 
     try {
-      const userRef = doc(db, "users", user.uid)
-      const userSnap = await getDoc(userRef)
-      const existingData = userSnap.data()
-
       const initialCoins = gender === 'male' ? 150 : 0
       const initialDiamonds = gender === 'female' ? 150 : 0
-      const timestamp = Date.now()
 
-      const updateData: any = {
-        gender,
-        country,
-        lookingFor,
-        onboardingComplete: true,
-        updatedAt: serverTimestamp(),
-      }
-
-      // Merge with existing data (especially for Google users)
-      await setDoc(userRef, updateData, { merge: true })
-      
-      const balanceRef = ref(rtdb, `balances/${user.uid}`)
-      await rtdbSet(balanceRef, {
-        coins: initialCoins,
-        diamonds: initialDiamonds,
-        updatedAt: timestamp
-      })
-
-      if (initialCoins > 0) {
-        await push(ref(rtdb, `coin_history/${user.uid}`), {
-          amount: initialCoins,
-          type: 'bonus',
-          description: 'Welcome Bonus',
-          timestamp: timestamp
+      // 1. Update Profile in PostgreSQL
+      const { error: profileError } = await supabase
+        .from('profiles')
+        .update({
+          gender,
+          country,
+          looking_for: lookingFor,
+          onboarding_complete: true,
+          updated_at: new Date().toISOString()
         })
-      }
+        .eq('id', user.id)
+
+      if (profileError) throw profileError
+
+      // 2. Initialize/Update Balance in PostgreSQL
+      const { error: balanceError } = await supabase
+        .from('balances')
+        .upsert({
+          user_id: user.id,
+          coins: initialCoins,
+          diamonds: initialDiamonds,
+          updated_at: new Date().toISOString()
+        })
+
+      if (balanceError) throw balanceError
       
       toast({ title: "Setup Complete!" })
       setTimeout(() => {
@@ -122,7 +117,7 @@ export default function FastOnboardingPage() {
                       "h-24 rounded-2xl border-2 flex flex-col items-center justify-center gap-2 transition-all",
                       gender === g 
                         ? "border-[#00A2FF] bg-blue-50 text-[#00A2FF] shadow-sm" 
-                        : "border-gray-50 bg-gray-50 text-gray-400"
+                        : "border-gray-50 bg-gray-50 text-gray-600"
                     )}
                   >
                     <span className="text-2xl">{g === 'male' ? '♂️' : '♀️'}</span>
