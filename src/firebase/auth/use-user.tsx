@@ -1,36 +1,29 @@
 "use client"
 
 import { useState, useEffect } from 'react';
-import { User, onAuthStateChanged } from 'firebase/auth';
-import { initializeFirebase } from '@/firebase';
+import { onAuthStateChanged, User } from 'firebase/auth';
+import { useAuth } from '../provider';
 
+/**
+ * @fileOverview Standard useUser hook using Firebase Auth.
+ */
 export function useUser() {
+  const auth = useAuth();
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(true);
   const [isInitialized, setIsInitialized] = useState(false);
 
   useEffect(() => {
-    const { auth } = initializeFirebase();
+    if (!auth) return;
     
-    if (!auth) {
+    const unsubscribe = onAuthStateChanged(auth, (firebaseUser) => {
+      setUser(firebaseUser);
       setLoading(false);
       setIsInitialized(true);
-      return;
-    }
+    });
 
-    try {
-      const unsubscribe = onAuthStateChanged(auth, (u) => {
-        setUser(u);
-        setLoading(false);
-        setIsInitialized(true);
-      });
-      return () => unsubscribe();
-    } catch (err) {
-      console.error("[useUser] Auth listener failed:", err);
-      setLoading(false);
-      setIsInitialized(true);
-    }
-  }, []);
+    return () => unsubscribe();
+  }, [auth]);
 
   return { user, loading, isInitialized };
 }

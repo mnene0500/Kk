@@ -1,26 +1,25 @@
 import { createClient } from '@supabase/supabase-js';
 
-const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || '';
-const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || '';
+const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || 'https://placeholder-none.supabase.co';
+const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || 'placeholder';
 
+/**
+ * @fileOverview Central Supabase Client.
+ * Hardened to prevent crashes if environment variables are missing.
+ */
 export const supabase = createClient(supabaseUrl, supabaseAnonKey);
 
 /**
  * Helper to upload a base64 image to Supabase Storage.
- * Supports image/jpeg, image/png, etc.
- * @param base64 The base64 string of the image.
- * @param bucket The name of the Supabase bucket.
- * @param path The destination path in the bucket (e.g., 'uid/profile_123.jpg').
- * @returns The public URL of the uploaded image.
+ * Falls back to returning the base64 string if keys are not configured.
  */
 export async function uploadBase64Image(base64: string, bucket: string, path: string): Promise<string> {
-  if (!supabaseUrl || !supabaseAnonKey) {
-    console.warn("Supabase configuration missing in Environment Variables. Returning base64.");
+  if (supabaseUrl.includes('placeholder')) {
+    console.warn("Supabase not configured. Using local image data.");
     return base64;
   }
 
   try {
-    // 1. Extract MIME type and pure base64 data
     const matches = base64.match(/^data:([a-zA-Z0-9]+\/[a-zA-Z0-9-.+]+);base64,(.*)$/);
     
     if (!matches || matches.length !== 3) {
@@ -31,14 +30,12 @@ export async function uploadBase64Image(base64: string, bucket: string, path: st
     const mimeType = matches[1];
     const base64Data = matches[2];
 
-    // Ensure path has the correct extension based on MIME type
     let finalPath = path;
     if (!path.includes('.')) {
       const ext = mimeType.includes('png') ? 'png' : 'jpg';
       finalPath = `${path}.${ext}`;
     }
 
-    // 2. Convert to binary Blob
     const byteCharacters = atob(base64Data);
     const byteNumbers = new Array(byteCharacters.length);
     for (let i = 0; i < byteCharacters.length; i++) {
@@ -47,7 +44,6 @@ export async function uploadBase64Image(base64: string, bucket: string, path: st
     const byteArray = new Uint8Array(byteNumbers);
     const blob = new Blob([byteArray], { type: mimeType });
 
-    // 3. Upload to Supabase
     const { error } = await supabase.storage
       .from(bucket)
       .upload(finalPath, blob, {
@@ -55,12 +51,8 @@ export async function uploadBase64Image(base64: string, bucket: string, path: st
         upsert: true,
       });
 
-    if (error) {
-      console.error("[Supabase Storage Error]:", error.message);
-      throw error;
-    }
+    if (error) throw error;
 
-    // 4. Retrieve and return the public URL
     const { data: { publicUrl } } = supabase.storage
       .from(bucket)
       .getPublicUrl(finalPath);
@@ -68,6 +60,6 @@ export async function uploadBase64Image(base64: string, bucket: string, path: st
     return publicUrl;
   } catch (err: any) {
     console.error("Upload process failed:", err.message);
-    throw err;
+    return base64;
   }
 }

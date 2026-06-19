@@ -1,9 +1,8 @@
-
 "use client"
 
 import { useState, useMemo } from "react"
 import { useRouter } from "next/navigation"
-import { signInWithEmailAndPassword, createUserWithEmailAndPassword } from "firebase/auth"
+import { createUserWithEmailAndPassword, signInWithEmailAndPassword } from "firebase/auth"
 import { doc, setDoc, serverTimestamp } from "firebase/firestore"
 import { ref, set as rtdbSet } from "firebase/database"
 import { useAuth, useFirestore, useDatabase } from "@/firebase"
@@ -13,6 +12,10 @@ import { Label } from "@/components/ui/label"
 import { useToast } from "@/hooks/use-toast"
 import { ChevronLeft, Mail, UserPlus, Loader2 } from "lucide-react"
 
+/**
+ * @fileOverview Unified Auth Page using Firebase.
+ * Handles Email/Password authentication with automatic name generation.
+ */
 export default function UnifiedAuthPage() {
   const [email, setEmail] = useState("")
   const [password, setPassword] = useState("")
@@ -36,20 +39,19 @@ export default function UnifiedAuthPage() {
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault()
-    if (!email || !password || !auth) return
+    if (!auth || !email || !password) return
     setLoading(true)
     try {
       await signInWithEmailAndPassword(auth, email, password)
       router.push("/home")
     } catch (error: any) {
       toast({ variant: "destructive", title: "Login failed", description: error.message })
-    } finally {
       setLoading(false)
     }
   }
 
   const handleRegister = async () => {
-    if (!email || !password || !auth || !db || !rtdb) return
+    if (!auth || !db || !rtdb || !email || !password) return
     if (passwordStrength < 40) {
       toast({ variant: "destructive", title: "Weak Password", description: "Please use a stronger password." })
       return
@@ -57,35 +59,33 @@ export default function UnifiedAuthPage() {
 
     setLoading(true)
     try {
-      const userCredential = await createUserWithEmailAndPassword(auth, email, password)
-      const user = userCredential.user
-      
-      // AUTO-NAME FROM EMAIL: user@example.com -> User
-      const emailPrefix = email.split('@')[0];
-      const nameFromEmail = emailPrefix.charAt(0).toUpperCase() + emailPrefix.slice(1).replace(/[._]/g, ' ');
-      
+      const result = await createUserWithEmailAndPassword(auth, email, password)
+      const newUser = result.user
+
       const qId = Math.floor(1000000 + Math.random() * 900000000).toString();
-      const userData = {
-        uid: user.uid,
-        email: user.email,
-        name: nameFromEmail,
+      const generatedName = email.split('@')[0].replace(/[._]/g, ' ');
+
+      // Initialize Profile
+      await setDoc(doc(db, "users", newUser.uid), {
+        uid: newUser.uid,
+        email: email,
+        name: generatedName,
         matchFlowId: qId,
-        onboardingComplete: false, 
+        onboardingComplete: false,
+        photoURL: `https://picsum.photos/seed/${newUser.uid}/400/400`,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
-        gender: "not specified",
-        dob: "2000-01-01",
-        country: "Kenya",
-        photoURL: `https://picsum.photos/seed/${user.uid}/400/400`,
         isVerified: false,
         isAdmin: false,
+        isCoinSeller: false,
+        isAgent: false,
         isDeleted: false,
         blocking: [],
         blockedBy: []
-      }
+      })
 
-      await setDoc(doc(db, "users", user.uid), userData)
-      await rtdbSet(ref(rtdb, `balances/${user.uid}`), {
+      // Initialize Balance
+      await rtdbSet(ref(rtdb, `balances/${newUser.uid}`), {
         coins: 150,
         diamonds: 0,
         updatedAt: Date.now()
@@ -94,7 +94,6 @@ export default function UnifiedAuthPage() {
       router.push("/fastonboard")
     } catch (error: any) {
       toast({ variant: "destructive", title: "Registration failed", description: error.message })
-    } finally {
       setLoading(false)
     }
   }
@@ -102,7 +101,7 @@ export default function UnifiedAuthPage() {
   return (
     <div className="flex-1 flex flex-col p-6 space-y-10 bg-white min-h-screen select-none">
       <header className="flex items-center">
-        <Button variant="ghost" size="icon" onClick={() => router.push("/")} className="rounded-full">
+        <Button variant="ghost" size="icon" onClick={() => router.push("/welcome")} className="rounded-full">
           <ChevronLeft className="w-6 h-6 text-black" />
         </Button>
         <h2 className="text-xl font-bold text-[#00A2FF] flex-1 text-center pr-10 uppercase tracking-tighter">QIVO Access</h2>

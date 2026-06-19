@@ -1,9 +1,8 @@
-
 "use client"
 
-import { useMemo, useState, useEffect, useCallback, useRef } from "react"
-import { collection, query, where, limit, doc, getDocs } from "firebase/firestore"
-import { useFirestore, useUser, useDoc, useMemoFirebase } from "@/firebase"
+import { useMemo, useState, useEffect, useCallback } from "react"
+import { collection, query, where, limit, getDocs, doc, getDoc } from "firebase/firestore"
+import { useFirestore, useUser } from "@/firebase"
 import { useRouter } from "next/navigation"
 import { Card } from "@/components/ui/card"
 import { BottomNav } from "@/components/layout/BottomNav"
@@ -13,7 +12,6 @@ import { cn } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
 
 interface UserProfile {
-  id: string
   uid: string
   name: string
   photoURL: string
@@ -22,11 +20,10 @@ interface UserProfile {
   dob: string
   onboardingComplete: boolean
   isVerified?: boolean
-  blocking?: string[]
-  blockedBy?: string[]
+  matchFlowId?: string
 }
 
-// Session-persistent storage
+// Session Cache to prevent blinking and maintain scroll position
 let globalUserCache: UserProfile[] = [];
 let globalScrollY = 0;
 
@@ -40,6 +37,10 @@ function calculateAge(dob: string) {
   return age
 }
 
+/**
+ * @fileOverview High-fidelity Home Page using Firebase Firestore.
+ * Features persistent scroll memory and module-level session caching.
+ */
 export default function HomePage() {
   const router = useRouter()
   const { user: currentUser, loading: authLoading, isInitialized } = useUser()
@@ -48,32 +49,30 @@ export default function HomePage() {
   const [isRefreshing, setIsRefreshing] = useState(false)
   const [users, setUsers] = useState<UserProfile[]>(globalUserCache)
   const [initialLoading, setInitialLoading] = useState(globalUserCache.length === 0)
-  
-  // Show whole list if cached, otherwise start with 12
   const [displayLimit, setDisplayLimit] = useState(globalUserCache.length > 0 ? 1000 : 12)
   const [activeTab, setActiveTab] = useState<'Recommend' | 'Nearby'>('Recommend')
-
-  const currentUserProfileRef = useMemoFirebase(() => 
-    currentUser?.uid && db ? doc(db, "users", currentUser.uid) : null, 
-  [db, currentUser?.uid])
-  
-  const { data: profile, loading: profileLoading } = useDoc<UserProfile>(currentUserProfileRef)
+  const [myProfile, setMyProfile] = useState<UserProfile | null>(null)
 
   // Auth & Onboarding Guard
   useEffect(() => {
     if (isInitialized && !authLoading) {
       if (!currentUser) {
         router.replace("/welcome")
-      } else if (profile && !profile.onboardingComplete && !profileLoading) {
-        router.replace("/fastonboard")
+      } else if (db) {
+        getDoc(doc(db, "users", currentUser.uid)).then(snap => {
+          if (snap.exists()) {
+            const data = snap.data() as UserProfile
+            setMyProfile(data)
+            if (!data.onboardingComplete) router.replace("/fastonboard")
+          }
+        })
       }
     }
-  }, [isInitialized, authLoading, currentUser, profile, profileLoading, router])
+  }, [isInitialized, authLoading, currentUser, db, router])
 
-  // Scroll Restoration & Tracking
+  // Scroll Restoration
   useEffect(() => {
     if (!initialLoading) {
-      // Small timeout to ensure DOM is rendered before jumping
       const timer = setTimeout(() => {
         window.scrollTo({ top: globalScrollY, behavior: 'instant' });
       }, 10);
@@ -89,7 +88,7 @@ export default function HomePage() {
   }, [initialLoading]);
 
   const fetchUsers = useCallback(async (isManual = false) => {
-    if (!db || !profile || !currentUser?.uid) return
+    if (!db || !currentUser?.uid) return
     
     if (isManual) {
       setIsRefreshing(true);
@@ -98,30 +97,33 @@ export default function HomePage() {
     else if (users.length === 0) setInitialLoading(true)
 
     try {
-      const q = query(collection(db, "users"), where("onboardingComplete", "==", true), limit(60))
+      const q = query(
+        collection(db, "users"),
+        where("onboardingComplete", "==", true),
+        limit(60)
+      )
       const snap = await getDocs(q)
-      const fetched = snap.docs.map(d => ({ id: d.id, ...d.data() } as UserProfile))
-      const blockedList = [...(profile?.blocking || []), ...(profile?.blockedBy || [])]
-      const filtered = fetched.filter(u => u.uid !== currentUser?.uid && !blockedList.includes(u.uid))
+      const fetched = snap.docs
+        .map(d => ({ ...d.data() } as UserProfile))
+        .filter(u => u.uid !== currentUser.uid)
       
-      const shuffled = filtered.sort(() => Math.random() - 0.5)
+      const shuffled = fetched.sort(() => Math.random() - 0.5)
+      
       setUsers(shuffled)
-      globalUserCache = shuffled;
+      globalUserCache = shuffled
     } catch (err) {
       console.error(err)
     } finally {
       setIsRefreshing(false)
       setInitialLoading(false)
     }
-  }, [db, currentUser?.uid, profile, users.length])
+  }, [db, currentUser?.uid, users.length])
 
   useEffect(() => {
-    if (isInitialized && !authLoading && db && currentUser && profile?.onboardingComplete) {
-      if (users.length === 0) {
-        fetchUsers()
-      }
+    if (isInitialized && !authLoading && currentUser && db) {
+      if (users.length === 0) fetchUsers()
     }
-  }, [isInitialized, authLoading, db, fetchUsers, currentUser, profile?.onboardingComplete, users.length])
+  }, [isInitialized, authLoading, fetchUsers, currentUser, users.length, db])
 
   const handleRefresh = () => { 
     fetchUsers(true); 
@@ -129,17 +131,14 @@ export default function HomePage() {
   }
 
   const filteredUsers = useMemo(() => {
-    if (activeTab === 'Nearby' && profile) return users.filter(u => u.country === profile.country)
+    if (activeTab === 'Nearby' && myProfile) return users.filter(u => u.country === myProfile.country)
     return users
-  }, [users, activeTab, profile])
+  }, [users, activeTab, myProfile])
 
-  // If cached, we show everything. If fresh, we paginate.
   const paginatedUsers = useMemo(() => filteredUsers.slice(0, displayLimit), [filteredUsers, displayLimit])
   const hasMore = paginatedUsers.length < filteredUsers.length
 
-  const showLoading = initialLoading && users.length === 0
-
-  if (showLoading && isInitialized) {
+  if (initialLoading && users.length === 0 && isInitialized) {
     return <div className="flex-1 bg-white min-h-screen flex items-center justify-center"><Loader2 className="animate-spin text-[#00A2FF] w-8 h-8" /></div>
   }
 
@@ -149,6 +148,7 @@ export default function HomePage() {
         <div className="h-[72px] bg-[#00A2FF]" />
         <div className="h-[120px] bg-white shadow-sm" />
       </div>
+
       <div className="relative z-10">
         <div className="px-4 pt-4 pb-2">
           <div className="grid grid-cols-2 gap-4">
@@ -162,6 +162,7 @@ export default function HomePage() {
             </div>
           </div>
         </div>
+
         <div className="sticky top-0 z-40 bg-[#F9FAFB]/90 backdrop-blur-md px-5 pt-3 pb-3 border-b border-black/5 flex items-center justify-between">
           <div className="flex items-center gap-6">
             <button onClick={() => setActiveTab('Recommend')} className={cn("text-sm font-semibold", activeTab === 'Recommend' ? "text-[#00A2FF]" : "text-gray-400")}>Recommend</button>
@@ -169,6 +170,7 @@ export default function HomePage() {
           </div>
           <button onClick={handleRefresh} disabled={isRefreshing} className={cn("p-1.5 text-[#00A2FF]", isRefreshing && "animate-spin opacity-50")}><RotateCw className="w-5 h-5" /></button>
         </div>
+
         <main className="px-4 pt-3">
           <div className="grid grid-cols-2 gap-3">
             {paginatedUsers.map((user) => (
@@ -183,6 +185,7 @@ export default function HomePage() {
               </Card>
             ))}
           </div>
+
           {hasMore && (
             <div className="flex justify-center pb-8 pt-4">
               <Button variant="ghost" className="text-gray-400 text-[9px] uppercase tracking-widest gap-2" onClick={() => setDisplayLimit(prev => prev + 24)}>
@@ -192,6 +195,7 @@ export default function HomePage() {
           )}
         </main>
       </div>
+
       <BottomNav />
     </div>
   )
