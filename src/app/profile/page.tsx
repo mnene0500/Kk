@@ -119,13 +119,13 @@ export default function MePage() {
                 <div className="w-full h-full flex items-center justify-center bg-gray-100"><User className="w-12 h-12 text-gray-300" /></div>
               )}
             </div>
-            <button className="absolute bottom-1 right-1 bg-white p-3 rounded-full shadow-xl border border-black/5" onClick={() => router.push('/edit-profile')}>
+            <button className="absolute bottom-1 right-1 bg-white p-3 rounded-full shadow-xl border border-black/5 active:scale-90 transition-transform" onClick={() => router.push('/edit-profile')}>
               <Pencil className="w-4 h-4 text-[#00A2FF]" />
             </button>
           </div>
           <div className="flex items-center justify-center gap-1.5 mb-1">
             <h2 className="text-xl font-bold text-white tracking-tight">{profile?.name || '...'}</h2>
-            {(profile?.is_verified || profile?.is_admin) && <BadgeCheck className="w-4 h-4 text-white fill-blue-500" />}
+            {(profile?.is_verified || profile?.is_admin) && <BadgeCheck className="w-4 h-4 text-white fill-blue-50" />}
           </div>
           <div className="inline-flex items-center gap-1.5 cursor-pointer" onClick={handleCopyId}>
             <p className="text-white/70 font-semibold text-[9px] uppercase">ID: {profile?.match_flow_id || '---'}</p>
@@ -135,23 +135,23 @@ export default function MePage() {
         
         <main className="px-6 space-y-6">
           <div className="grid grid-cols-2 gap-4 relative z-20 -mt-6">
-            <Button className="h-20 bg-white rounded-2xl shadow-xl flex flex-col items-center justify-center gap-1 text-[#00A2FF]" onClick={() => router.push("/recharge")}>
+            <Button className="h-20 bg-white rounded-2xl shadow-xl flex flex-col items-center justify-center gap-1 text-[#00A2FF] active:scale-95 transition-transform" onClick={() => router.push("/recharge")}>
               <div className="flex items-center gap-1.5"><CircleDollarSign className="w-5 h-5" /><span className="text-sm font-bold">{balances.coins}</span></div>
               <span className="text-[8px] font-bold uppercase opacity-60">Recharge</span>
             </Button>
-            <Button className="h-20 bg-white rounded-2xl shadow-xl flex flex-col items-center justify-center gap-1 text-black" onClick={() => router.push("/income")}>
+            <Button className="h-20 bg-white rounded-2xl shadow-xl flex flex-col items-center justify-center gap-1 text-black active:scale-95 transition-transform" onClick={() => router.push("/income")}>
               <div className="flex items-center gap-1.5"><Gem className="w-5 h-5 text-[#4285F4]" /><span className="text-sm font-bold">{balances.diamonds.toFixed(0)}</span></div>
               <span className="text-[8px] font-bold uppercase opacity-60">Income</span>
             </Button>
             
             {!profile?.is_verified && !profile?.is_admin && (
-              <Button onClick={() => router.push("/verify-identity")} className="h-20 bg-white rounded-2xl shadow-xl flex flex-col items-center justify-center gap-1 text-indigo-600 col-span-2 mt-2">
+              <Button onClick={() => router.push("/verify-identity")} className="h-20 bg-white rounded-2xl shadow-xl flex flex-col items-center justify-center gap-1 text-indigo-600 col-span-2 mt-2 active:scale-95 transition-transform">
                 <div className="flex items-center gap-2"><Shield className="w-6 h-6" /><span className="text-sm font-bold uppercase tracking-widest">Verify Identity</span></div>
               </Button>
             )}
             
             {(profile?.is_admin || profile?.is_coin_seller) && (
-              <Button onClick={() => router.push("/award-coins")} className="h-20 bg-gradient-to-br from-yellow-400 to-orange-500 rounded-2xl shadow-xl flex flex-col items-center justify-center gap-1 text-white col-span-2 mt-4">
+              <Button onClick={() => router.push("/award-coins")} className="h-20 bg-gradient-to-br from-yellow-400 to-orange-500 rounded-2xl shadow-xl flex flex-col items-center justify-center gap-1 text-white col-span-2 mt-4 active:scale-95 transition-transform">
                 <div className="flex items-center gap-2"><Trophy className="w-6 h-6" /><span className="text-sm font-bold uppercase tracking-widest">Award Coins</span></div>
               </Button>
             )}

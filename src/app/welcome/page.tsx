@@ -54,6 +54,7 @@ export default function WelcomePage() {
 
   return (
     <div className="fixed inset-0 bg-black overflow-hidden select-none">
+      {/* Background Cinematic Video */}
       <div className="absolute inset-0 z-0 overflow-hidden">
         <video autoPlay loop muted playsInline className="absolute inset-0 w-full h-full object-cover opacity-60">
           <source src="/backgroundvideo.mp4" type="video/mp4" />

@@ -48,6 +48,7 @@ export default function HomePage() {
   const [isRefreshing, setIsRefreshing] = useState(false)
   const [users, setUsers] = useState<UserProfile[]>(globalUserCache)
   const [initialLoading, setInitialLoading] = useState(globalUserCache.length === 0)
+  // If we have cache, show everything to avoid "Show More" friction
   const [displayLimit, setDisplayLimit] = useState(globalUserCache.length > 0 ? 1000 : 12)
   const [activeTab, setActiveTab] = useState<'Recommend' | 'Nearby'>('Recommend')
   const [myProfile, setMyProfile] = useState<UserProfile | null>(null)
@@ -70,7 +71,8 @@ export default function HomePage() {
 
   // Scroll Restoration
   useEffect(() => {
-    if (!initialLoading) {
+    if (!initialLoading && users.length > 0) {
+      // Small timeout to ensure DOM is ready
       const timer = setTimeout(() => {
         window.scrollTo({ top: globalScrollY, behavior: 'instant' });
       }, 10);
@@ -83,7 +85,7 @@ export default function HomePage() {
 
     window.addEventListener('scroll', handleScroll);
     return () => window.removeEventListener('scroll', handleScroll);
-  }, [initialLoading]);
+  }, [initialLoading, users.length]);
 
   const fetchUsers = useCallback(async (isManual = false) => {
     if (!currentUser?.id) return
@@ -140,39 +142,51 @@ export default function HomePage() {
 
   return (
     <div className="flex-1 pb-24 bg-[#F9FAFB] min-h-screen relative select-none">
+      {/* Cinematic Header Background */}
       <div className="absolute top-0 left-0 right-0 z-0 flex flex-col">
         <div className="h-[72px] bg-[#00A2FF]" />
         <div className="h-[120px] bg-white shadow-sm" />
       </div>
 
       <div className="relative z-10">
+        {/* Top Quick Actions */}
         <div className="px-4 pt-4 pb-2">
           <div className="grid grid-cols-2 gap-4">
             <div onClick={() => router.push('/mystery-note')} className="bg-gradient-to-br from-[#00A2FF] to-[#0081CC] p-4 flex flex-col justify-between h-28 rounded-2xl shadow-lg cursor-pointer active:scale-95 transition-transform">
               <div className="bg-white/30 p-2 rounded-2xl w-fit"><FileText className="w-5 h-5 text-white" /></div>
-              <div className="space-y-0.5"><h3 className="text-white font-semibold text-sm">Mystery Note</h3><p className="text-white/80 text-[8px] font-bold uppercase tracking-widest">Send a note</p></div>
+              <div className="space-y-0.5">
+                <h3 className="text-white font-semibold text-sm">Mystery Note</h3>
+                <p className="text-white/80 text-[8px] font-bold uppercase tracking-widest">Send a note</p>
+              </div>
             </div>
             <div onClick={() => router.push('/tasks')} className="bg-gradient-to-br from-[#A88CFF] to-[#7B61FF] p-4 flex flex-col justify-between h-28 rounded-2xl shadow-lg cursor-pointer active:scale-95 transition-transform">
               <div className="bg-white/30 p-2 rounded-2xl w-fit"><Target className="w-5 h-5 text-white" /></div>
-              <div className="space-y-0.5"><h3 className="text-white font-semibold text-sm">Task Center</h3><p className="text-white/80 text-[8px] font-bold uppercase tracking-widest">Earn rewards</p></div>
+              <div className="space-y-0.5">
+                <h3 className="text-white font-semibold text-sm">Task Center</h3>
+                <p className="text-white/80 text-[8px] font-bold uppercase tracking-widest">Earn rewards</p>
+              </div>
             </div>
           </div>
         </div>
 
+        {/* Sticky Sub-nav */}
         <div className="sticky top-0 z-40 bg-[#F9FAFB]/90 backdrop-blur-md px-5 pt-3 pb-3 border-b border-black/5 flex items-center justify-between">
           <div className="flex items-center gap-6">
-            <button onClick={() => setActiveTab('Recommend')} className={cn("text-sm font-semibold", activeTab === 'Recommend' ? "text-[#00A2FF]" : "text-gray-400")}>Recommend</button>
-            <button onClick={() => setActiveTab('Nearby')} className={cn("text-sm font-semibold", activeTab === 'Nearby' ? "text-[#00A2FF]" : "text-gray-400")}>Nearby</button>
+            <button onClick={() => setActiveTab('Recommend')} className={cn("text-sm font-semibold transition-colors", activeTab === 'Recommend' ? "text-[#00A2FF]" : "text-gray-400")}>Recommend</button>
+            <button onClick={() => setActiveTab('Nearby')} className={cn("text-sm font-semibold transition-colors", activeTab === 'Nearby' ? "text-[#00A2FF]" : "text-gray-400")}>Nearby</button>
           </div>
-          <button onClick={handleRefresh} disabled={isRefreshing} className={cn("p-1.5 text-[#00A2FF]", isRefreshing && "animate-spin opacity-50")}><RotateCw className="w-5 h-5" /></button>
+          <button onClick={handleRefresh} disabled={isRefreshing} className={cn("p-1.5 text-[#00A2FF] hover:bg-blue-50 rounded-full transition-all", isRefreshing && "animate-spin opacity-50")}>
+            <RotateCw className="w-5 h-5" />
+          </button>
         </div>
 
+        {/* User Grid */}
         <main className="px-4 pt-3">
           <div className="grid grid-cols-2 gap-3">
             {paginatedUsers.map((user) => (
-              <Card key={user.id} className="relative overflow-hidden border-none aspect-[1/1.2] rounded-2xl shadow-xl bg-white" onClick={() => router.push(`/users/${user.id}`)}>
-                <Image src={user.photo_url} alt={user.name} fill className="object-cover" sizes="(max-width: 768px) 50vw, 33vw" />
-                <div className="absolute top-2.5 right-2.5 bg-[#00A2FF] px-4 py-1.5 rounded-full z-30 text-white font-bold text-[12px] uppercase" onClick={(e) => { e.stopPropagation(); router.push(`/chats?startWith=${user.id}`); }}>CHAT</div>
+              <Card key={user.id} className="relative overflow-hidden border-none aspect-[1/1.2] rounded-2xl shadow-xl bg-white group cursor-pointer" onClick={() => router.push(`/users/${user.id}`)}>
+                <Image src={user.photo_url} alt={user.name} fill className="object-cover transition-transform duration-500 group-hover:scale-110" sizes="(max-width: 768px) 50vw, 33vw" />
+                <div className="absolute top-2.5 right-2.5 bg-[#00A2FF] px-4 py-1.5 rounded-full z-30 text-white font-bold text-[12px] uppercase shadow-lg active:scale-90 transition-transform" onClick={(e) => { e.stopPropagation(); router.push(`/chats?startWith=${user.id}`); }}>CHAT</div>
                 <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-transparent to-transparent opacity-90" />
                 <div className="absolute inset-x-0 bottom-0 p-3 text-white">
                   <div className="flex items-center gap-1.5"><h4 className="font-bold text-sm truncate">{user.name}</h4>{user.is_verified && <BadgeCheck className="w-4 h-4 text-[#00A2FF] fill-white" />}</div>
@@ -184,7 +198,7 @@ export default function HomePage() {
 
           {hasMore && (
             <div className="flex justify-center pb-8 pt-4">
-              <Button variant="ghost" className="text-gray-400 text-[9px] uppercase tracking-widest gap-2" onClick={() => setDisplayLimit(prev => prev + 24)}>
+              <Button variant="ghost" className="text-gray-400 text-[9px] font-black uppercase tracking-widest gap-2" onClick={() => setDisplayLimit(prev => prev + 24)}>
                 <ChevronDown className="w-3.5 h-3.5" />Show more
               </Button>
             </div>
