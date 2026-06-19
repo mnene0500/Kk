@@ -1,9 +1,8 @@
 "use client"
 
 import { useMemo, useEffect, useState } from "react"
-import { doc } from "firebase/firestore"
-import { ref, onValue, off } from "firebase/database"
-import { useFirestore, useUser, useDoc, useDatabase } from "@/firebase"
+import { supabase } from "@/lib/supabase"
+import { useUser } from "@/firebase/auth/use-user"
 import { useRouter } from "next/navigation"
 import { BottomNav } from "@/components/layout/BottomNav"
 import { Button } from "@/components/ui/button"
@@ -27,74 +26,74 @@ import Link from "next/link"
 import { useToast } from "@/hooks/use-toast"
 
 interface UserProfile {
-  uid: string
+  id: string
   name: string
-  photoURL: string
-  matchFlowId?: string
-  isVerified?: boolean
-  isAdmin?: boolean
-  isCoinSeller?: boolean
-  isAgent?: boolean
+  photo_url: string
+  match_flow_id?: string
+  is_verified?: boolean
+  is_admin?: boolean
+  is_coin_seller?: boolean
+  is_agent?: boolean
 }
 
 // Session cache to prevent profile blinking
 let globalProfileCache: UserProfile | null = null;
 
 /**
- * @fileOverview High-fidelity Profile Page using Firebase Firestore & RTDB.
- * Maintains zero-blink transitions using session caching.
+ * @fileOverview High-fidelity Profile Page using Supabase.
+ * Features Real-time balance updates and session caching.
  */
 export default function MePage() {
   const router = useRouter()
   const { user, loading: authLoading, isInitialized } = useUser()
-  const db = useFirestore()
-  const rtdb = useDatabase()
   const { toast } = useToast()
   
+  const [profile, setProfile] = useState<UserProfile | null>(globalProfileCache)
+  const [loading, setLoading] = useState(!globalProfileCache)
   const [copied, setCopied] = useState(false)
-  const [balances, setBalances] = useState({ coins: 0, diamonds: 0, isVerified: false })
-
-  const userRef = useMemo(() => (user?.uid && db) ? doc(db, "users", user.uid) : null, [db, user?.uid])
-  const { data: profile, loading: profileLoading } = useDoc<UserProfile>(userRef)
+  const [balances, setBalances] = useState({ coins: 0, diamonds: 0 })
 
   useEffect(() => {
     if (isInitialized && !authLoading && !user) router.replace("/welcome")
   }, [user, authLoading, isInitialized, router])
 
   useEffect(() => {
-    if (profile) globalProfileCache = profile;
-  }, [profile])
+    if (!user?.id) return
 
-  useEffect(() => {
-    if (!user?.uid || !rtdb) return
-    const balRef = ref(rtdb, `balances/${user.uid}`)
-    const unsubscribe = onValue(balRef, (snap) => {
-      if (snap.exists()) {
-        const data = snap.val()
-        setBalances({ 
-          coins: data.coins || 0, 
-          diamonds: data.diamonds || 0, 
-          isVerified: !!data.isVerified 
-        })
+    // 1. Fetch Profile
+    supabase.from('profiles').select('*').eq('id', user.id).single().then(({ data }) => {
+      if (data) {
+        setProfile(data)
+        globalProfileCache = data
+        setLoading(false)
       }
     })
-    return () => off(balRef, 'value', unsubscribe)
-  }, [user?.uid, rtdb])
+
+    // 2. Fetch & Subscribe to Balances
+    supabase.from('balances').select('*').eq('user_id', user.id).single().then(({ data }) => {
+      if (data) setBalances({ coins: data.coins, diamonds: data.diamonds })
+    })
+
+    const balanceSub = supabase
+      .channel(`balance_${user.id}`)
+      .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'balances', filter: `user_id=eq.${user.id}` }, (payload) => {
+        setBalances({ coins: payload.new.coins, diamonds: payload.new.diamonds })
+      })
+      .subscribe()
+
+    return () => { supabase.removeChannel(balanceSub) }
+  }, [user?.id])
 
   const handleCopyId = () => {
-    const p = profile || globalProfileCache;
-    if (p?.matchFlowId) { 
-      navigator.clipboard.writeText(p.matchFlowId); 
+    if (profile?.match_flow_id) { 
+      navigator.clipboard.writeText(profile.match_flow_id); 
       setCopied(true); 
       toast({ title: "Copied!" }); 
       setTimeout(() => setCopied(false), 2000); 
     }
   }
 
-  const activeProfile = profile || globalProfileCache;
-  const isReady = !!activeProfile;
-
-  if (!isReady && isInitialized && !authLoading) {
+  if (loading && isInitialized && !authLoading) {
     return <div className="flex-1 flex flex-col items-center justify-center min-h-screen bg-[#F8F9FA]"><Loader2 className="w-8 h-8 animate-spin text-[#00A2FF]" /></div>
   }
 
@@ -108,14 +107,14 @@ export default function MePage() {
           <div className="absolute top-6 right-6">
             <div className="bg-white/20 backdrop-blur-md px-4 py-1.5 rounded-full border border-white/10 flex items-center gap-1.5">
               <span className="text-[9px] font-bold text-white uppercase">
-                {activeProfile?.isAdmin ? "ADMIN" : (activeProfile?.isAgent ? "AGENT" : "USER")}
+                {profile?.is_admin ? "ADMIN" : (profile?.is_agent ? "AGENT" : "USER")}
               </span>
             </div>
           </div>
           <div className="relative mb-4">
             <div className="relative w-28 h-28 rounded-full shadow-2xl overflow-hidden bg-muted">
-              {activeProfile?.photoURL ? (
-                <Image src={activeProfile.photoURL} alt={activeProfile.name || "User"} fill className="object-cover" priority />
+              {profile?.photo_url ? (
+                <Image src={profile.photo_url} alt={profile.name || "User"} fill className="object-cover" priority />
               ) : (
                 <div className="w-full h-full flex items-center justify-center bg-gray-100"><User className="w-12 h-12 text-gray-300" /></div>
               )}
@@ -125,11 +124,11 @@ export default function MePage() {
             </button>
           </div>
           <div className="flex items-center justify-center gap-1.5 mb-1">
-            <h2 className="text-xl font-bold text-white tracking-tight">{activeProfile?.name || '...'}</h2>
-            {(activeProfile?.isVerified || balances.isVerified || activeProfile?.isAdmin) && <BadgeCheck className="w-4 h-4 text-white fill-blue-500" />}
+            <h2 className="text-xl font-bold text-white tracking-tight">{profile?.name || '...'}</h2>
+            {(profile?.is_verified || profile?.is_admin) && <BadgeCheck className="w-4 h-4 text-white fill-blue-500" />}
           </div>
           <div className="inline-flex items-center gap-1.5 cursor-pointer" onClick={handleCopyId}>
-            <p className="text-white/70 font-semibold text-[9px] uppercase">ID: {activeProfile?.matchFlowId || '---'}</p>
+            <p className="text-white/70 font-semibold text-[9px] uppercase">ID: {profile?.match_flow_id || '---'}</p>
             {copied ? <Check className="w-2.5 h-2.5 text-green-300" /> : <Copy className="w-2.5 h-2.5 text-white/50" />}
           </div>
         </header>
@@ -145,13 +144,13 @@ export default function MePage() {
               <span className="text-[8px] font-bold uppercase opacity-60">Income</span>
             </Button>
             
-            {!(activeProfile?.isVerified || balances.isVerified) && !activeProfile?.isAdmin && (
+            {!profile?.is_verified && !profile?.is_admin && (
               <Button onClick={() => router.push("/verify-identity")} className="h-20 bg-white rounded-2xl shadow-xl flex flex-col items-center justify-center gap-1 text-indigo-600 col-span-2 mt-2">
                 <div className="flex items-center gap-2"><Shield className="w-6 h-6" /><span className="text-sm font-bold uppercase tracking-widest">Verify Identity</span></div>
               </Button>
             )}
             
-            {(activeProfile?.isAdmin || activeProfile?.isCoinSeller) && (
+            {(profile?.is_admin || profile?.is_coin_seller) && (
               <Button onClick={() => router.push("/award-coins")} className="h-20 bg-gradient-to-br from-yellow-400 to-orange-500 rounded-2xl shadow-xl flex flex-col items-center justify-center gap-1 text-white col-span-2 mt-4">
                 <div className="flex items-center gap-2"><Trophy className="w-6 h-6" /><span className="text-sm font-bold uppercase tracking-widest">Award Coins</span></div>
               </Button>

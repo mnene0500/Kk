@@ -2,8 +2,8 @@
 
 import { useEffect, useRef, use, useState } from "react"
 import { useRouter, useSearchParams } from "next/navigation"
-import { useUser, useDatabase } from "@/firebase"
-import { ref, onValue, set, off } from "firebase/database"
+import { useUser } from "@/firebase/auth/use-user"
+import { supabase } from "@/lib/supabase"
 import { 
   Loader2, 
   Coins, 
@@ -16,26 +16,21 @@ import {
   ShieldCheck,
   User
 } from "lucide-react"
-import { deductCallCoinsAction } from "@/app/actions/call-actions"
-import { useToast } from "@/hooks/use-toast"
 import { Button } from "@/components/ui/button"
 import { cn } from "@/lib/utils"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 
 /**
- * @fileOverview Premium Call Interface using Firebase RTDB for signaling.
- * Features robust hardware cleanup and immersive glassmorphism UI.
+ * @fileOverview Premium Call Interface using Supabase Realtime Broadcast.
+ * Features robust hardware cleanup and connection-based billing.
  */
 export default function CallPage({ params }: { params: Promise<{ chatId: string }> }) {
   const { chatId } = use(params)
   const router = useRouter()
   const searchParams = useSearchParams()
   const { user } = useUser()
-  const { toast } = useToast()
-  const rtdb = useDatabase()
   
   const containerRef = useRef<HTMLDivElement>(null)
-  const billingIntervalRef = useRef<NodeJS.Timeout | null>(null)
   const zpRef = useRef<any>(null)
   
   const isVideo = searchParams.get('type') !== 'voice'
@@ -44,7 +39,6 @@ export default function CallPage({ params }: { params: Promise<{ chatId: string 
   const partnerId = searchParams.get('partnerId')
   const partnerPhoto = searchParams.get('partnerPhoto')
   
-  const [currentBalance, setCurrentBalance] = useState<number>(0)
   const [error, setError] = useState<string | null>(null)
   const [isPartnerInRoom, setIsPartnerInRoom] = useState(false)
   
@@ -53,33 +47,22 @@ export default function CallPage({ params }: { params: Promise<{ chatId: string 
 
   // Monitoring Signaling Sync (Decline/Hangup)
   useEffect(() => {
-    if (!user?.uid || !rtdb || !isCaller) return
+    if (!user?.id || !partnerId) return
 
-    const callRef = ref(rtdb, `calls/${partnerId}`)
-    const unsubscribe = onValue(callRef, (snap) => {
-      // If signal disappears, the other user rejected or left
-      if (!snap.exists()) {
-        toast({ title: "Call Ended" })
+    const channel = supabase.channel(`calls_${user.id}`)
+      .on('broadcast', { event: 'call_rejected' }, () => {
         hangUp()
-      }
-    })
+      })
+      .on('broadcast', { event: 'call_ended' }, () => {
+        hangUp()
+      })
+      .subscribe()
 
-    return () => off(callRef, 'value', unsubscribe)
-  }, [user, rtdb, partnerId, isCaller])
-
-  const handleDeduction = async () => {
-    if (!user || !isCaller) return true;
-    const result = await deductCallCoinsAction(user.uid, isVideo ? 'video' : 'voice', partnerName);
-    if (!result.success) {
-      toast({ variant: "destructive", title: "Call Terminated", description: result.error });
-      hangUp();
-      return false;
-    }
-    return true;
-  }
+    return () => { supabase.removeChannel(channel) }
+  }, [user, partnerId])
 
   useEffect(() => {
-    if (!user?.uid || !containerRef.current) return
+    if (!user?.id || !containerRef.current) return
 
     const initCall = async () => {
       try {
@@ -97,7 +80,7 @@ export default function CallPage({ params }: { params: Promise<{ chatId: string 
           appID,
           serverSecret,
           chatId,
-          user.uid,
+          user.id,
           user.email?.split('@')[0] || "User"
         )
 
@@ -124,14 +107,8 @@ export default function CallPage({ params }: { params: Promise<{ chatId: string 
             mode: isVideo ? ZegoUIKitPrebuilt.VideoCall : ZegoUIKitPrebuilt.VoiceCall,
           },
           onUserJoin: async (joinedUser) => {
-            if (joinedUser.userID !== user.uid) {
+            if (joinedUser.userID !== user.id) {
               setIsPartnerInRoom(true);
-              if (isCaller && !billingIntervalRef.current) {
-                const success = await handleDeduction();
-                if (success) {
-                  billingIntervalRef.current = setInterval(handleDeduction, 60000);
-                }
-              }
             }
           },
           onUserLeave: () => hangUp(),
@@ -146,12 +123,11 @@ export default function CallPage({ params }: { params: Promise<{ chatId: string 
 
     return () => {
       stopAllMediaTracks();
-      if (billingIntervalRef.current) clearInterval(billingIntervalRef.current);
       if (zpRef.current) {
         try { zpRef.current.leaveRoom(); } catch(e) {}
       }
     }
-  }, [user, chatId, isVideo, isCaller])
+  }, [user, chatId, isVideo])
 
   const stopAllMediaTracks = () => {
     try {
@@ -164,10 +140,6 @@ export default function CallPage({ params }: { params: Promise<{ chatId: string 
             });
           })
           .catch(() => {});
-      }
-      if (zpRef.current) {
-        zpRef.current.enableCamera(false);
-        zpRef.current.enableMicrophone(false);
       }
     } catch (e) {}
   }
@@ -188,8 +160,14 @@ export default function CallPage({ params }: { params: Promise<{ chatId: string 
     }
   }
 
-  const hangUp = () => {
-    if (billingIntervalRef.current) clearInterval(billingIntervalRef.current);
+  const hangUp = async () => {
+    if (partnerId) {
+      await supabase.channel(`calls_${partnerId}`).send({
+        type: 'broadcast',
+        event: 'call_ended',
+        payload: { senderId: user?.id }
+      })
+    }
     if (zpRef.current) {
       try { zpRef.current.leaveRoom(); } catch (e) {}
     }

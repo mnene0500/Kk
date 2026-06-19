@@ -2,10 +2,7 @@
 
 import { useState, useMemo } from "react"
 import { useRouter } from "next/navigation"
-import { createUserWithEmailAndPassword, signInWithEmailAndPassword } from "firebase/auth"
-import { doc, setDoc, serverTimestamp } from "firebase/firestore"
-import { ref, set as rtdbSet } from "firebase/database"
-import { useAuth, useFirestore, useDatabase } from "@/firebase"
+import { supabase } from "@/lib/supabase"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
@@ -13,8 +10,8 @@ import { useToast } from "@/hooks/use-toast"
 import { ChevronLeft, Mail, UserPlus, Loader2 } from "lucide-react"
 
 /**
- * @fileOverview Unified Auth Page using Firebase.
- * Handles Email/Password authentication with automatic name generation.
+ * @fileOverview Unified Auth Page using Supabase.
+ * Handles Email/Password authentication with automatic data initialization.
  */
 export default function UnifiedAuthPage() {
   const [email, setEmail] = useState("")
@@ -22,9 +19,6 @@ export default function UnifiedAuthPage() {
   const [loading, setLoading] = useState(false)
   const router = useRouter()
   const { toast } = useToast()
-  const auth = useAuth()
-  const db = useFirestore()
-  const rtdb = useDatabase()
 
   const passwordStrength = useMemo(() => {
     if (!password) return 0
@@ -39,10 +33,10 @@ export default function UnifiedAuthPage() {
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault()
-    if (!auth || !email || !password) return
     setLoading(true)
     try {
-      await signInWithEmailAndPassword(auth, email, password)
+      const { error } = await supabase.auth.signInWithPassword({ email, password })
+      if (error) throw error
       router.push("/home")
     } catch (error: any) {
       toast({ variant: "destructive", title: "Login failed", description: error.message })
@@ -51,7 +45,6 @@ export default function UnifiedAuthPage() {
   }
 
   const handleRegister = async () => {
-    if (!auth || !db || !rtdb || !email || !password) return
     if (passwordStrength < 40) {
       toast({ variant: "destructive", title: "Weak Password", description: "Please use a stronger password." })
       return
@@ -59,39 +52,35 @@ export default function UnifiedAuthPage() {
 
     setLoading(true)
     try {
-      const result = await createUserWithEmailAndPassword(auth, email, password)
-      const newUser = result.user
+      const { data, error } = await supabase.auth.signUp({ email, password })
+      if (error) throw error
+      
+      const user = data.user
+      if (user) {
+        const qId = Math.floor(1000000 + Math.random() * 900000000).toString();
+        const generatedName = email.split('@')[0].replace(/[._]/g, ' ');
 
-      const qId = Math.floor(1000000 + Math.random() * 900000000).toString();
-      const generatedName = email.split('@')[0].replace(/[._]/g, ' ');
+        // 1. Initialize Profile in PostgreSQL
+        await supabase.from('profiles').insert({
+          id: user.id,
+          email: email,
+          name: generatedName,
+          match_flow_id: qId,
+          onboarding_complete: false,
+          photo_url: `https://picsum.photos/seed/${user.id}/400/400`,
+          is_verified: false,
+        })
 
-      // Initialize Profile
-      await setDoc(doc(db, "users", newUser.uid), {
-        uid: newUser.uid,
-        email: email,
-        name: generatedName,
-        matchFlowId: qId,
-        onboardingComplete: false,
-        photoURL: `https://picsum.photos/seed/${newUser.uid}/400/400`,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-        isVerified: false,
-        isAdmin: false,
-        isCoinSeller: false,
-        isAgent: false,
-        isDeleted: false,
-        blocking: [],
-        blockedBy: []
-      })
+        // 2. Initialize Balance
+        await supabase.from('balances').insert({
+          user_id: user.id,
+          coins: 150,
+          diamonds: 0
+        })
 
-      // Initialize Balance
-      await rtdbSet(ref(rtdb, `balances/${newUser.uid}`), {
-        coins: 150,
-        diamonds: 0,
-        updatedAt: Date.now()
-      })
-
-      router.push("/fastonboard")
+        toast({ title: "Account Created", description: "Welcome to QIVO!" })
+        router.push("/fastonboard")
+      }
     } catch (error: any) {
       toast({ variant: "destructive", title: "Registration failed", description: error.message })
       setLoading(false)

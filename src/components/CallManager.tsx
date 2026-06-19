@@ -1,28 +1,24 @@
-
 "use client"
 
 import { useEffect, useState, useRef } from "react"
 import { useRouter } from "next/navigation"
-import { ref, onValue, set, off } from "firebase/database"
-import { useUser, useDatabase } from "@/firebase"
+import { supabase } from "@/lib/supabase"
+import { useUser } from "@/firebase/auth/use-user"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { Button } from "@/components/ui/button"
 import { Phone, PhoneOff, Video, Minus, User } from "lucide-react"
 import { cn } from "@/lib/utils"
 
 /**
- * @fileOverview Premium Global Call Receiver.
- * Featuring full-screen immersive UI and draggable minimized state.
+ * @fileOverview Premium Global Call Receiver using Supabase Realtime.
  */
 export function CallManager() {
   const router = useRouter()
   const { user } = useUser()
-  const rtdb = useDatabase()
   
   const [incomingCall, setIncomingCall] = useState<any>(null)
   const [isMinimized, setIsMinimized] = useState(false)
   const [timeLeft, setTimeLeft] = useState(40)
-  
   const timerRef = useRef<NodeJS.Timeout | null>(null)
   
   const [position, setPosition] = useState({ x: 20, y: 100 })
@@ -30,69 +26,64 @@ export function CallManager() {
   const dragOffset = useRef({ x: 0, y: 0 })
 
   useEffect(() => {
-    if (!user?.uid || !rtdb) return
+    if (!user?.id) return
 
-    try {
-      const callRef = ref(rtdb, `calls/${user.uid}`)
-      const unsubscribe = onValue(callRef, (snap) => {
-        if (snap.exists()) {
-          const data = snap.val()
-          // Ignore old signals (> 2 mins)
-          if (Date.now() - data.timestamp > 120000) {
-            set(ref(rtdb, `calls/${user.uid}`), null)
-            return
-          }
-
-          setIncomingCall(data)
-          setIsMinimized(false)
-          setTimeLeft(40)
-          
-          if (timerRef.current) clearInterval(timerRef.current)
-          timerRef.current = setInterval(() => {
-            setTimeLeft((prev) => {
-              if (prev <= 1) {
-                handleReject() 
-                return 0
-              }
-              return prev - 1
-            })
-          }, 1000)
-        } else {
-          setIncomingCall(null)
-          if (timerRef.current) clearInterval(timerRef.current)
-        }
-      })
-
-      return () => {
-        off(callRef, 'value', unsubscribe)
+    const channel = supabase.channel(`calls_${user.id}`)
+      .on('broadcast', { event: 'incoming_call' }, ({ payload }) => {
+        setIncomingCall(payload)
+        setIsMinimized(false)
+        setTimeLeft(40)
+        
         if (timerRef.current) clearInterval(timerRef.current)
-      }
-    } catch (err) {
-      console.warn("[CallManager] Signaling connection lost.")
+        timerRef.current = setInterval(() => {
+          setTimeLeft((prev) => {
+            if (prev <= 1) {
+              handleReject() 
+              return 0
+            }
+            return prev - 1
+          })
+        }, 1000)
+      })
+      .on('broadcast', { event: 'cancel_call' }, () => {
+        setIncomingCall(null)
+        if (timerRef.current) clearInterval(timerRef.current)
+      })
+      .subscribe()
+
+    return () => {
+      supabase.removeChannel(channel)
+      if (timerRef.current) clearInterval(timerRef.current)
     }
-  }, [user?.uid, rtdb])
+  }, [user?.id])
 
   const handleAccept = async () => {
-    if (!incomingCall || !user?.uid || !rtdb) return
+    if (!incomingCall || !user?.id) return
     const { chatId, type, callerName, callerId, callerPhoto } = incomingCall
     
     if (timerRef.current) clearInterval(timerRef.current)
-    try {
-      // Clear signaling immediately
-      await set(ref(rtdb, `calls/${user.uid}`), null)
-      router.push(`/call/${chatId}?type=${type}&partner=${encodeURIComponent(callerName)}&partnerId=${callerId}&partnerPhoto=${encodeURIComponent(callerPhoto)}&caller=false`)
-    } catch (err) {
-      setIncomingCall(null)
-    }
+    
+    // Broadcast back to caller that we accepted
+    await supabase.channel(`calls_${callerId}`).send({
+      type: 'broadcast',
+      event: 'call_accepted',
+      payload: { responderId: user.id }
+    })
+
+    router.push(`/call/${chatId}?type=${type}&partner=${encodeURIComponent(callerName)}&partnerId=${callerId}&partnerPhoto=${encodeURIComponent(callerPhoto)}&caller=false`)
+    setIncomingCall(null)
   }
 
   const handleReject = async () => {
-    if (!user?.uid || !rtdb) return
+    if (!incomingCall || !user?.id) return
     if (timerRef.current) clearInterval(timerRef.current)
-    try {
-      // Deleting signal here triggers the caller side automatically
-      await set(ref(rtdb, `calls/${user.uid}`), null)
-    } catch (err) {}
+    
+    await supabase.channel(`calls_${incomingCall.callerId}`).send({
+      type: 'broadcast',
+      event: 'call_rejected',
+      payload: { responderId: user.id }
+    })
+    
     setIncomingCall(null)
   }
 

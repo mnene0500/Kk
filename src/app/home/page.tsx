@@ -1,8 +1,8 @@
 "use client"
 
 import { useMemo, useState, useEffect, useCallback } from "react"
-import { collection, query, where, limit, getDocs, doc, getDoc } from "firebase/firestore"
-import { useFirestore, useUser } from "@/firebase"
+import { supabase } from "@/lib/supabase"
+import { useUser } from "@/firebase/auth/use-user"
 import { useRouter } from "next/navigation"
 import { Card } from "@/components/ui/card"
 import { BottomNav } from "@/components/layout/BottomNav"
@@ -12,15 +12,15 @@ import { cn } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
 
 interface UserProfile {
-  uid: string
+  id: string
   name: string
-  photoURL: string
+  photo_url: string
   country: string
   gender: string
   dob: string
-  onboardingComplete: boolean
-  isVerified?: boolean
-  matchFlowId?: string
+  onboarding_complete: boolean
+  is_verified?: boolean
+  match_flow_id?: string
 }
 
 // Session Cache to prevent blinking and maintain scroll position
@@ -38,13 +38,12 @@ function calculateAge(dob: string) {
 }
 
 /**
- * @fileOverview High-fidelity Home Page using Firebase Firestore.
- * Features persistent scroll memory and module-level session caching.
+ * @fileOverview High-fidelity Home Page using Supabase Database.
+ * Features persistent scroll memory and native zero-blink caching.
  */
 export default function HomePage() {
   const router = useRouter()
   const { user: currentUser, loading: authLoading, isInitialized } = useUser()
-  const db = useFirestore()
   
   const [isRefreshing, setIsRefreshing] = useState(false)
   const [users, setUsers] = useState<UserProfile[]>(globalUserCache)
@@ -53,22 +52,21 @@ export default function HomePage() {
   const [activeTab, setActiveTab] = useState<'Recommend' | 'Nearby'>('Recommend')
   const [myProfile, setMyProfile] = useState<UserProfile | null>(null)
 
-  // Auth & Onboarding Guard
+  // Onboarding Guard
   useEffect(() => {
     if (isInitialized && !authLoading) {
       if (!currentUser) {
         router.replace("/welcome")
-      } else if (db) {
-        getDoc(doc(db, "users", currentUser.uid)).then(snap => {
-          if (snap.exists()) {
-            const data = snap.data() as UserProfile
+      } else {
+        supabase.from('profiles').select('*').eq('id', currentUser.id).single().then(({ data }) => {
+          if (data) {
             setMyProfile(data)
-            if (!data.onboardingComplete) router.replace("/fastonboard")
+            if (!data.onboarding_complete) router.replace("/fastonboard")
           }
         })
       }
     }
-  }, [isInitialized, authLoading, currentUser, db, router])
+  }, [isInitialized, authLoading, currentUser, router])
 
   // Scroll Restoration
   useEffect(() => {
@@ -88,7 +86,7 @@ export default function HomePage() {
   }, [initialLoading]);
 
   const fetchUsers = useCallback(async (isManual = false) => {
-    if (!db || !currentUser?.uid) return
+    if (!currentUser?.id) return
     
     if (isManual) {
       setIsRefreshing(true);
@@ -97,18 +95,16 @@ export default function HomePage() {
     else if (users.length === 0) setInitialLoading(true)
 
     try {
-      const q = query(
-        collection(db, "users"),
-        where("onboardingComplete", "==", true),
-        limit(60)
-      )
-      const snap = await getDocs(q)
-      const fetched = snap.docs
-        .map(d => ({ ...d.data() } as UserProfile))
-        .filter(u => u.uid !== currentUser.uid)
+      const { data, error } = await supabase
+        .from('profiles')
+        .select('*')
+        .eq('onboarding_complete', true)
+        .neq('id', currentUser.id)
+        .limit(60)
+
+      if (error) throw error
       
-      const shuffled = fetched.sort(() => Math.random() - 0.5)
-      
+      const shuffled = (data as UserProfile[]).sort(() => Math.random() - 0.5)
       setUsers(shuffled)
       globalUserCache = shuffled
     } catch (err) {
@@ -117,13 +113,13 @@ export default function HomePage() {
       setIsRefreshing(false)
       setInitialLoading(false)
     }
-  }, [db, currentUser?.uid, users.length])
+  }, [currentUser?.id, users.length])
 
   useEffect(() => {
-    if (isInitialized && !authLoading && currentUser && db) {
+    if (isInitialized && !authLoading && currentUser) {
       if (users.length === 0) fetchUsers()
     }
-  }, [isInitialized, authLoading, fetchUsers, currentUser, users.length, db])
+  }, [isInitialized, authLoading, fetchUsers, currentUser, users.length])
 
   const handleRefresh = () => { 
     fetchUsers(true); 
@@ -174,12 +170,12 @@ export default function HomePage() {
         <main className="px-4 pt-3">
           <div className="grid grid-cols-2 gap-3">
             {paginatedUsers.map((user) => (
-              <Card key={user.uid} className="relative overflow-hidden border-none aspect-[1/1.2] rounded-2xl shadow-xl bg-white" onClick={() => router.push(`/users/${user.uid}`)}>
-                <Image src={user.photoURL} alt={user.name} fill className="object-cover" sizes="(max-width: 768px) 50vw, 33vw" />
-                <div className="absolute top-2.5 right-2.5 bg-[#00A2FF] px-4 py-1.5 rounded-full z-30 text-white font-bold text-[12px] uppercase" onClick={(e) => { e.stopPropagation(); router.push(`/chats?startWith=${user.uid}`); }}>CHAT</div>
+              <Card key={user.id} className="relative overflow-hidden border-none aspect-[1/1.2] rounded-2xl shadow-xl bg-white" onClick={() => router.push(`/users/${user.id}`)}>
+                <Image src={user.photo_url} alt={user.name} fill className="object-cover" sizes="(max-width: 768px) 50vw, 33vw" />
+                <div className="absolute top-2.5 right-2.5 bg-[#00A2FF] px-4 py-1.5 rounded-full z-30 text-white font-bold text-[12px] uppercase" onClick={(e) => { e.stopPropagation(); router.push(`/chats?startWith=${user.id}`); }}>CHAT</div>
                 <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-transparent to-transparent opacity-90" />
                 <div className="absolute inset-x-0 bottom-0 p-3 text-white">
-                  <div className="flex items-center gap-1.5"><h4 className="font-bold text-sm truncate">{user.name}</h4>{user.isVerified && <BadgeCheck className="w-4 h-4 text-[#00A2FF] fill-white" />}</div>
+                  <div className="flex items-center gap-1.5"><h4 className="font-bold text-sm truncate">{user.name}</h4>{user.is_verified && <BadgeCheck className="w-4 h-4 text-[#00A2FF] fill-white" />}</div>
                   <div className="flex items-center gap-1.5 mt-1"><span className="bg-[#006400] text-white font-bold text-[10px] px-2 py-0.5 rounded-full">{calculateAge(user.dob)}</span><span className="bg-white/10 backdrop-blur-md px-2 py-0.5 rounded-full text-white font-medium text-[10px] border border-white/20">{user.country || "KE"}</span></div>
                 </div>
               </Card>

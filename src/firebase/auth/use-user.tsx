@@ -1,29 +1,35 @@
 "use client"
 
 import { useState, useEffect } from 'react';
-import { onAuthStateChanged, User } from 'firebase/auth';
-import { useAuth } from '../provider';
+import { User } from '@supabase/supabase-js';
+import { supabase } from '@/lib/supabase';
 
 /**
- * @fileOverview Standard useUser hook using Firebase Auth.
+ * @fileOverview Migrated useUser hook using Supabase Auth.
+ * Maintains compatibility with existing UI components.
  */
 export function useUser() {
-  const auth = useAuth();
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(true);
   const [isInitialized, setIsInitialized] = useState(false);
 
   useEffect(() => {
-    if (!auth) return;
-    
-    const unsubscribe = onAuthStateChanged(auth, (firebaseUser) => {
-      setUser(firebaseUser);
+    // 1. Initial Session Check
+    supabase.auth.getSession().then(({ data: { session } }) => {
+      setUser(session?.user ?? null);
       setLoading(false);
       setIsInitialized(true);
     });
 
-    return () => unsubscribe();
-  }, [auth]);
+    // 2. Listen for Auth Changes
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
+      setUser(session?.user ?? null);
+      setLoading(false);
+      setIsInitialized(true);
+    });
+
+    return () => subscription.unsubscribe();
+  }, []);
 
   return { user, loading, isInitialized };
 }
