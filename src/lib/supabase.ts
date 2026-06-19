@@ -1,17 +1,16 @@
 import { createClient } from '@supabase/supabase-js';
 
 /**
- * @fileOverview Central Supabase Client for QIVO.
- * Uses the provided production URL.
+ * @fileOverview Hardened Supabase Client for QIVO.
+ * Uses provided credentials for Auth, Database, and Storage.
  */
 const supabaseUrl = 'https://taxmenbtzsiotgcvptue.supabase.co';
-const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InRheG1lbmJ0enNpb3RnY3ZwdHVlIiwicm9sZSI6ImFub24iLCJpYXQiOjE3MDY3MDAwMDAsImV4cCI6MjAyMjMwMDAwMH0.placeholder';
+const supabaseAnonKey = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InRheG1lbmJ0enNpb3RnY3ZwdHVlIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzkxMTUzOTMsImV4cCI6MjA5NDY5MTM5M30.KToHUbmwdKus6jDoP7ojmM2xILcbIae3G-9E6Wb4xTw';
 
 export const supabase = createClient(supabaseUrl, supabaseAnonKey);
 
 /**
  * Helper to upload a base64 image to Supabase Storage.
- * Ensures profile and gallery photos are permanently stored.
  */
 export async function uploadBase64Image(base64: string, bucket: string, path: string): Promise<string> {
   try {

@@ -1,10 +1,9 @@
-
 "use client"
 
 import { useState, useEffect, useRef, useCallback } from "react"
 import { useRouter } from "next/navigation"
-import { doc, updateDoc, getDoc, serverTimestamp } from "firebase/firestore"
-import { useFirestore, useUser } from "@/firebase"
+import { supabase, uploadBase64Image } from "@/lib/supabase"
+import { useUser } from "@/firebase/auth/use-user"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
@@ -16,7 +15,6 @@ import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import Cropper from "react-easy-crop"
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import Image from "next/image"
-import { uploadBase64Image } from "@/lib/supabase"
 
 const AFRICAN_COUNTRIES = [
   "Kenya", "Tanzania", "Uganda", "Rwanda", "Burundi", "South Sudan", "Ethiopia", "Somalia", "Eritrea", "Djibouti", "South Africa", "Nigeria", "Ghana", "Egypt"
@@ -33,7 +31,6 @@ const EDUCATION_OPTIONS = [
 export default function EditProfilePage() {
   const router = useRouter()
   const { user } = useUser()
-  const db = useFirestore()
   const { toast } = useToast()
 
   const [loading, setLoading] = useState(true)
@@ -44,10 +41,10 @@ export default function EditProfilePage() {
     interests: "",
     dob: "",
     country: "",
-    lookingFor: "",
-    educationLevel: "",
-    photoURL: "",
-    additionalPhotos: [] as string[]
+    looking_for: "",
+    education_level: "",
+    photo_url: "",
+    additional_photos: [] as string[]
   })
 
   // Cropping State
@@ -61,22 +58,20 @@ export default function EditProfilePage() {
   const fileInputRef = useRef<HTMLInputElement>(null)
 
   useEffect(() => {
-    if (!user || !db) return
+    if (!user?.id) return
     const fetchProfile = async () => {
       try {
-        const docRef = doc(db, "users", user.uid)
-        const snap = await getDoc(docRef)
-        if (snap.exists()) {
-          const data = snap.data()
+        const { data, error } = await supabase.from('profiles').select('*').eq('id', user.id).single()
+        if (data) {
           setFormData({
             name: data.name || "",
             interests: data.interests || "",
             dob: data.dob || "",
             country: data.country || "",
-            lookingFor: data.lookingFor || "",
-            educationLevel: data.educationLevel || "",
-            photoURL: data.photoURL || "",
-            additionalPhotos: data.additionalPhotos || []
+            looking_for: data.looking_for || "",
+            education_level: data.education_level || "",
+            photo_url: data.photo_url || "",
+            additional_photos: data.additional_photos || []
           })
         }
       } finally {
@@ -84,7 +79,7 @@ export default function EditProfilePage() {
       }
     }
     fetchProfile()
-  }, [user, db])
+  }, [user?.id])
 
   const onCropComplete = useCallback((_: any, croppedAreaPixels: any) => {
     setCroppedAreaPixels(croppedAreaPixels)
@@ -124,15 +119,15 @@ export default function EditProfilePage() {
       try {
         const croppedBase64 = await getCroppedImg(tempImage, croppedAreaPixels)
         if (targetPhotoIndex === 'profile') {
-          setFormData({ ...formData, photoURL: croppedBase64 })
+          setFormData({ ...formData, photo_url: croppedBase64 })
         } else {
-          const newPhotos = [...formData.additionalPhotos]
+          const newPhotos = [...formData.additional_photos]
           if (typeof targetPhotoIndex === 'number') {
             newPhotos[targetPhotoIndex] = croppedBase64
           } else {
             newPhotos.push(croppedBase64)
           }
-          setFormData({ ...formData, additionalPhotos: newPhotos.slice(0, 4) })
+          setFormData({ ...formData, additional_photos: newPhotos.slice(0, 4) })
         }
         setCropOpen(false)
         setTempImage(null)
@@ -143,34 +138,39 @@ export default function EditProfilePage() {
   }
 
   const handleSave = async () => {
-    if (!user || !db) return
+    if (!user?.id) return
     setSaving(true)
     try {
       const finalFormData = { ...formData };
       
       // Upload profile photo if it's base64
-      if (formData.photoURL.startsWith('data:image')) {
-        const ext = formData.photoURL.includes('png') ? 'png' : 'jpg';
-        const url = await uploadBase64Image(formData.photoURL, 'photos', `${user.uid}/profile_${Date.now()}.${ext}`);
-        finalFormData.photoURL = url;
+      if (formData.photo_url.startsWith('data:image')) {
+        const ext = formData.photo_url.includes('png') ? 'png' : 'jpg';
+        const url = await uploadBase64Image(formData.photo_url, 'photos', `${user.id}/profile_${Date.now()}.${ext}`);
+        finalFormData.photo_url = url;
       }
 
       // Upload gallery photos if they're base64
       const uploadedGallery = await Promise.all(
-        formData.additionalPhotos.map(async (photo, idx) => {
+        formData.additional_photos.map(async (photo, idx) => {
           if (photo.startsWith('data:image')) {
             const ext = photo.includes('png') ? 'png' : 'jpg';
-            return await uploadBase64Image(photo, 'photos', `${user.uid}/gallery_${idx}_${Date.now()}.${ext}`);
+            return await uploadBase64Image(photo, 'photos', `${user.id}/gallery_${idx}_${Date.now()}.${ext}`);
           }
           return photo;
         })
       );
-      finalFormData.additionalPhotos = uploadedGallery;
+      finalFormData.additional_photos = uploadedGallery;
 
-      await updateDoc(doc(db, "users", user.uid), {
-        ...finalFormData,
-        updatedAt: serverTimestamp()
-      })
+      const { error } = await supabase
+        .from('profiles')
+        .update({
+          ...finalFormData,
+          updated_at: new Date().toISOString()
+        })
+        .eq('id', user.id)
+
+      if (error) throw error
       
       toast({ title: "Profile Updated" })
       router.back()
@@ -204,7 +204,7 @@ export default function EditProfilePage() {
         <div className="flex flex-col items-center">
           <div className="relative group cursor-pointer" onClick={() => { setTargetPhotoIndex('profile'); fileInputRef.current?.click(); }}>
             <Avatar className="w-28 h-28 border-4 border-gray-50 shadow-xl">
-              <AvatarImage src={formData.photoURL} className="object-cover" />
+              <AvatarImage src={formData.photo_url} className="object-cover" />
               <AvatarFallback className="bg-gray-100"><Camera className="w-8 h-8 text-gray-300" /></AvatarFallback>
             </Avatar>
             <div className="absolute bottom-0 right-0 bg-[#00A2FF] p-2 rounded-full text-white shadow-lg">
@@ -224,15 +224,15 @@ export default function EditProfilePage() {
                 className="relative aspect-square rounded-2xl bg-gray-50 border-2 border-dashed border-gray-200 flex items-center justify-center overflow-hidden cursor-pointer"
                 onClick={() => { setTargetPhotoIndex(i); fileInputRef.current?.click(); }}
               >
-                {formData.additionalPhotos[i] ? (
+                {formData.additional_photos[i] ? (
                   <>
-                    <Image src={formData.additionalPhotos[i]} alt={`Photo ${i}`} fill className="object-cover" />
+                    <Image src={formData.additional_photos[i]} alt={`Photo ${i}`} fill className="object-cover" />
                     <button 
                       onClick={(e) => {
                         e.stopPropagation();
-                        const newPhotos = [...formData.additionalPhotos];
+                        const newPhotos = [...formData.additional_photos];
                         newPhotos.splice(i, 1);
-                        setFormData({ ...formData, additionalPhotos: newPhotos });
+                        setFormData({ ...formData, additional_photos: newPhotos });
                       }}
                       className="absolute top-1 right-1 bg-black/50 p-1 rounded-full text-white"
                     >
@@ -282,7 +282,7 @@ export default function EditProfilePage() {
             </div>
             <div className="space-y-2">
               <Label className="text-[10px] font-black uppercase text-gray-400 ml-1">Education</Label>
-              <Select onValueChange={(val) => setFormData({...formData, educationLevel: val})} value={formData.educationLevel}>
+              <Select onValueChange={(val) => setFormData({...formData, education_level: val})} value={formData.education_level}>
                 <SelectTrigger className="rounded-2xl h-14 border-gray-100 bg-gray-50 font-bold"><SelectValue placeholder="Select" /></SelectTrigger>
                 <SelectContent className="rounded-2xl">{EDUCATION_OPTIONS.map(opt => <SelectItem key={opt} value={opt}>{opt}</SelectItem>)}</SelectContent>
               </Select>
@@ -291,7 +291,7 @@ export default function EditProfilePage() {
 
           <div className="space-y-2">
             <Label className="text-[10px] font-black uppercase text-gray-400 ml-1">Looking For</Label>
-            <Select onValueChange={(val) => setFormData({...formData, lookingFor: val})} value={formData.lookingFor}>
+            <Select onValueChange={(val) => setFormData({...formData, looking_for: val})} value={formData.looking_for}>
               <SelectTrigger className="rounded-2xl h-14 border-gray-100 bg-gray-50 font-bold"><SelectValue placeholder="Select" /></SelectTrigger>
               <SelectContent className="rounded-2xl">{LOOKING_FOR_OPTIONS.map(opt => <SelectItem key={opt} value={opt}>{opt}</SelectItem>)}</SelectContent>
             </Select>
